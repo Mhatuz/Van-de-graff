@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Van de Graaff Controller</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Exo+2:wght@300;400;600;700&display=swap');
+
+  :root {
+    --bg:        #080b10;
+    --surface:   #0d1117;
+    --card:      #111820;
+    --border:    #1a2535;
+    --cyan:      #00d4ff;
+    --cyan-dim:  #0090b0;
+    --cyan-glow: rgba(0,212,255,0.15);
+    --cyan-pulse: rgba(0,212,255,0.4);
+    --white:     #e8f4f8;
+    --muted:     #4a6070;
+    --danger:    #ff4060;
+    --warning:   #ff8c00;
+    --success:   #00ff88;
+    --mono:      'Share Tech Mono', monospace;
+    --sans:      'Exo 2', sans-serif;
+    --accent:    #00d4ff;
+  }
+
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+
+  body {
+    background: var(--bg);
+    color: var(--white);
+    font-family: var(--sans);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content:'';
+    position:fixed;
+    inset:0;
+    background:
+      radial-gradient(ellipse 60% 40% at 50% 0%, rgba(0,212,255,0.06) 0%, transparent 70%),
+      radial-gradient(ellipse 40% 30% at 80% 100%, rgba(0,150,200,0.04) 0%, transparent 60%);
+    pointer-events:none;
+    z-index:0;
+  }
+
+  /* ── SPLASH SCREEN ── */
+  #splash {
+    position:fixed; inset:0;
+    background: var(--bg);
+    z-index:999;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    gap:16px;
+    transition: opacity 0.8s ease;
+  }
+  #splash.hide { opacity:0; pointer-events:none; }
+  .splash-title {
+    font-family: var(--mono);
+    font-size: 13px;
+    letter-spacing: 4px;
+    color: var(--cyan-dim);
+    text-transform: uppercase;
+  }
+  .splash-name {
+    font-family: var(--sans);
+    font-size: 32px;
+    font-weight: 700;
+    color: var(--white);
+    text-align:center;
+  }
+  .splash-name span { color: var(--cyan); }
+  .splash-line {
+    width: 60px; height: 2px;
+    background: var(--cyan);
+    box-shadow: 0 0 10px var(--cyan);
+    animation: pulse-line 1.5s ease-in-out infinite;
+  }
+  .splash-sub {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+    letter-spacing: 2px;
+  }
+  @keyframes pulse-line {
+    0%,100% { width:60px; opacity:1; }
+    50%      { width:100px; opacity:0.6; }
+  }
+
+  .app { position:relative; z-index:1; max-width:420px; margin:0 auto; padding:0 0 40px; }
+
+  /* ── HEADER ── */
+  header {
+    padding: 24px 20px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--border);
+  }
+  .logo-group { display:flex; flex-direction:column; }
+  .logo-label { font-family:var(--mono); font-size:9px; letter-spacing:3px; color:var(--cyan-dim); text-transform:uppercase; margin-bottom:2px; }
+  .logo-title { font-size:18px; font-weight:700; letter-spacing:1px; color:var(--white); }
+  .logo-title span { color: var(--cyan); }
+
+  .conn-badge { display:flex; align-items:center; gap:6px; font-family:var(--mono); font-size:10px; color:var(--muted); padding:6px 10px; border:1px solid var(--border); border-radius:20px; }
+  .conn-dot { width:7px; height:7px; border-radius:50%; background:var(--danger); transition:background 0.4s; }
+  .conn-dot.online { background:var(--success); box-shadow:0 0 6px var(--success); }
+
+  /* ── GAUGE ── */
+  .gauge-section { padding:28px 20px 8px; display:flex; flex-direction:column; align-items:center; }
+  .gauge-wrap { position:relative; width:280px; height:155px; }
+  svg.gauge { width:100%; height:100%; overflow:visible; }
+  .gauge-track { fill:none; stroke:var(--border); stroke-width:16; stroke-linecap:round; }
+  .gauge-fill  { fill:none; stroke:var(--cyan); stroke-width:16; stroke-linecap:round;
+                 transition:stroke-dashoffset 0.5s cubic-bezier(.4,0,.2,1), stroke 0.5s ease;
+                 filter:drop-shadow(0 0 6px var(--cyan)); }
+  .gauge-center { position:absolute; bottom:0; left:50%; transform:translateX(-50%); text-align:center; }
+  .gauge-pct { font-family:var(--mono); font-size:48px; line-height:1; color:var(--cyan); text-shadow:0 0 20px var(--cyan-pulse); transition:color 0.5s, text-shadow 0.5s; }
+  .gauge-unit { font-family:var(--mono); font-size:11px; color:var(--muted); letter-spacing:2px; margin-top:2px; }
+  .gauge-ticks { display:flex; justify-content:space-between; padding:6px 8px 0; width:280px; }
+  .gauge-ticks span { font-family:var(--mono); font-size:9px; color:var(--muted); }
+
+  /* ── VOICE INDICATOR ── */
+  .voice-indicator {
+    margin-top: 10px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+    letter-spacing: 2px;
+    min-height: 16px;
+    text-align: center;
+    transition: color 0.3s;
+  }
+  .voice-indicator.listening { color: var(--danger); }
+  .voice-indicator.heard     { color: var(--success); }
+
+  /* ── CARDS ── */
+  .card { margin:12px 16px 0; background:var(--card); border:1px solid var(--border); border-radius:16px; padding:18px 20px; }
+  .card-label { font-family:var(--mono); font-size:9px; letter-spacing:3px; color:var(--cyan-dim); text-transform:uppercase; margin-bottom:14px; }
+
+  /* ── ON/OFF ── */
+  .power-btn { width:100%; height:64px; border-radius:12px; border:2px solid var(--border); background:transparent; font-family:var(--mono); font-size:16px; letter-spacing:3px; color:var(--muted); cursor:pointer; transition:all 0.3s; position:relative; overflow:hidden; }
+  .power-btn::before { content:''; position:absolute; inset:0; background:var(--cyan-glow); opacity:0; transition:opacity 0.3s; }
+  .power-btn.on { border-color:var(--cyan); color:var(--cyan); text-shadow:0 0 12px var(--cyan-pulse); box-shadow:0 0 20px var(--cyan-glow), inset 0 0 20px var(--cyan-glow); }
+  .power-btn.on::before { opacity:1; }
+  .power-btn:active { transform:scale(0.97); }
+
+  /* ── VOICE BTN ── */
+  .voice-btn { width:100%; height:48px; border-radius:12px; border:1px solid var(--border); background:transparent; font-family:var(--mono); font-size:12px; letter-spacing:2px; color:var(--muted); cursor:pointer; transition:all 0.3s; margin-top:10px; }
+  .voice-btn.listening { border-color:var(--danger); color:var(--danger); box-shadow:0 0 15px rgba(255,64,96,0.2); animation:pulse-btn 1s infinite; }
+  @keyframes pulse-btn { 0%,100%{opacity:1} 50%{opacity:0.6} }
+
+  /* ── TOGGLE ── */
+  .mode-row { display:flex; align-items:center; justify-content:space-between; }
+  .mode-label { font-size:13px; color:var(--white); font-weight:600; }
+  .mode-sub   { font-family:var(--mono); font-size:9px; color:var(--muted); margin-top:2px; }
+  .toggle { position:relative; width:56px; height:28px; cursor:pointer; }
+  .toggle input { display:none; }
+  .toggle-track { position:absolute; inset:0; background:var(--border); border-radius:14px; transition:background 0.3s; }
+  .toggle input:checked ~ .toggle-track { background:var(--cyan-dim); box-shadow:0 0 8px var(--cyan-glow); }
+  .toggle-thumb { position:absolute; top:4px; left:4px; width:20px; height:20px; background:var(--muted); border-radius:50%; transition:transform 0.3s, background 0.3s; }
+  .toggle input:checked ~ .toggle-track .toggle-thumb { transform:translateX(28px); background:var(--cyan); }
+
+  /* ── MODE TABS ── */
+  .mode-tabs { display:flex; background:var(--surface); border-radius:10px; padding:4px; gap:4px; margin-top:14px; }
+  .mode-tab { flex:1; padding:10px; border:none; border-radius:7px; background:transparent; color:var(--muted); font-family:var(--mono); font-size:11px; letter-spacing:1px; cursor:pointer; transition:all 0.25s; }
+  .mode-tab.active { background:var(--card); color:var(--cyan); border:1px solid var(--border); box-shadow:0 0 10px var(--cyan-glow); }
+
+  /* ── SLIDER ── */
+  .slider-wrap { margin-top:14px; }
+  .slider-row  { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; }
+  .slider-val  { font-family:var(--mono); font-size:13px; color:var(--cyan); }
+  input[type=range] { -webkit-appearance:none; width:100%; height:6px; background:var(--border); border-radius:3px; outline:none; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:22px; height:22px; border-radius:50%; background:var(--cyan); box-shadow:0 0 10px var(--cyan-pulse); cursor:pointer; }
+
+  /* ── TIMER ── */
+  .timer-inputs { display:flex; gap:8px; margin-top:14px; align-items:center; }
+  .timer-field { flex:1; display:flex; flex-direction:column; gap:4px; }
+  .timer-field label { font-family:var(--mono); font-size:9px; color:var(--muted); letter-spacing:2px; }
+  .timer-field input[type=number] { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:10px 12px; color:var(--white); font-family:var(--mono); font-size:16px; width:100%; text-align:center; outline:none; }
+  .timer-field input[type=number]:focus { border-color:var(--cyan-dim); }
+  .timer-btn { padding:10px 18px; border-radius:8px; border:1px solid var(--cyan-dim); background:var(--cyan-glow); color:var(--cyan); font-family:var(--mono); font-size:11px; letter-spacing:1px; cursor:pointer; white-space:nowrap; align-self:flex-end; transition:all 0.2s; }
+  .timer-btn.running { border-color:var(--danger); background:rgba(255,64,96,0.1); color:var(--danger); }
+  .timer-display { margin-top:12px; text-align:center; font-family:var(--mono); font-size:28px; color:var(--cyan); letter-spacing:4px; text-shadow:0 0 12px var(--cyan-pulse); min-height:36px; transition:color 0.3s; }
+  .timer-display.urgent { color:var(--danger); text-shadow:0 0 12px rgba(255,64,96,0.4); }
+
+  /* ── DEMO ── */
+  .demo-row { display:flex; justify-content:space-between; align-items:center; }
+  .demo-title { font-size:13px; color:var(--white); font-weight:600; }
+  .demo-sub   { font-family:var(--mono); font-size:9px; color:var(--muted); margin-top:3px; }
+  .demo-btn { padding:10px 18px; border-radius:8px; border:1px solid var(--cyan-dim); background:var(--cyan-glow); color:var(--cyan); font-family:var(--mono); font-size:11px; letter-spacing:1px; cursor:pointer; white-space:nowrap; transition:all 0.2s; }
+  .demo-btn.running { border-color:var(--danger); background:rgba(255,64,96,0.1); color:var(--danger); }
+  .demo-bar-wrap { margin-top:12px; height:4px; background:var(--border); border-radius:2px; overflow:hidden; }
+  .demo-bar { height:100%; width:0%; background:var(--cyan); border-radius:2px; transition:width 0.1s linear; box-shadow:0 0 6px var(--cyan-pulse); }
+
+  /* ── BUZZER PLEGABLE ── */
+  .collapse-header { display:flex; justify-content:space-between; align-items:center; cursor:pointer; user-select:none; }
+  .collapse-arrow { font-size:11px; color:var(--muted); transition:transform 0.25s; }
+  .collapse-arrow.open { transform:rotate(180deg); }
+  .collapse-body { margin-top:14px; }
+  .buzzer-sub { font-family:var(--mono); font-size:10px; color:var(--muted); line-height:1.6; }
+
+  /* ── IP CONFIG ── */
+  .ip-row { display:flex; gap:8px; align-items:center; }
+  .ip-row input[type=text] { flex:1; background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:11px 14px; color:var(--white); font-family:var(--mono); font-size:14px; outline:none; transition:border-color 0.2s; }
+  .ip-row input[type=text]:focus { border-color:var(--cyan-dim); }
+  .ip-btn { padding:11px 16px; border-radius:8px; border:1px solid var(--cyan-dim); background:var(--cyan-glow); color:var(--cyan); font-family:var(--mono); font-size:11px; letter-spacing:1px; cursor:pointer; white-space:nowrap; transition:all 0.2s; }
+  .ip-saved { margin-top:8px; font-family:var(--mono); font-size:10px; min-height:14px; }
+
+  /* ── RESET WIFI ── */
+  .reset-btn { width:100%; padding:12px; border-radius:8px; border:1px solid rgba(255,64,96,0.3); background:rgba(255,64,96,0.05); color:var(--danger); font-family:var(--mono); font-size:11px; letter-spacing:2px; cursor:pointer; transition:all 0.2s; margin-top:10px; }
+  .reset-btn:active { transform:scale(0.97); }
+
+  /* ── OLED PREVIEW ── */
+  .oled-preview { background:#000; border:1px solid #1a3040; border-radius:8px; padding:14px 16px; font-family:var(--mono); margin-top:14px; }
+  .oled-line { font-size:11px; color:#00aacc; line-height:1.8; }
+  .oled-line span { color:#fff; }
+
+  /* ── FOOTER ── */
+  footer { margin-top:32px; text-align:center; font-family:var(--mono); font-size:9px; color:var(--muted); letter-spacing:2px; }
+
+  /* ── SCANLINE ── */
+  @keyframes scan { 0%{transform:translateY(-100%)} 100%{transform:translateY(100vh)} }
+  .scanline { position:fixed; left:0; right:0; height:2px; background:linear-gradient(to right,transparent,rgba(0,212,255,0.06),transparent); animation:scan 6s linear infinite; pointer-events:none; z-index:999; }
+</style>
+</head>
+<body>
+
+<!-- SPLASH -->
+<div id="splash">
+  <div class="splash-title">Sistema de Control</div>
+  <div class="splash-name">Van de Graaff<br><span>Controller</span></div>
+  <div class="splash-line"></div>
+  <div class="splash-sub">ESP32 · WebSocket · v2.0</div>
+</div>
+
+<div class="scanline"></div>
+
+<div class="app">
+
+  <!-- HEADER -->
+  <header>
+    <div class="logo-group">
+      <span class="logo-label">Sistema de control</span>
+      <span class="logo-title">Van de Graaff <span>Controller</span></span>
+    </div>
+    <div class="conn-badge">
+      <div class="conn-dot" id="connDot"></div>
+      <span id="connText">OFFLINE</span>
+    </div>
+  </header>
+
+  <!-- GAUGE -->
+  <div class="gauge-section">
+    <div class="gauge-wrap">
+      <svg class="gauge" viewBox="0 0 280 155">
+        <path class="gauge-track" d="M 30 145 A 110 110 0 0 1 250 145" stroke-dasharray="345" stroke-dashoffset="0"/>
+        <path class="gauge-fill" id="gaugeFill" d="M 30 145 A 110 110 0 0 1 250 145" stroke-dasharray="345" stroke-dashoffset="345"/>
+      </svg>
+      <div class="gauge-center">
+        <div class="gauge-pct" id="gaugePct">0</div>
+        <div class="gauge-unit">VELOCIDAD %</div>
+      </div>
+    </div>
+    <div class="gauge-ticks">
+      <span>0</span><span>25</span><span>50</span><span>75</span><span>100</span>
+    </div>
+    <div class="voice-indicator" id="voiceIndicator">— VOZ INACTIVA —</div>
+  </div>
+
+  <!-- ON/OFF + VOZ -->
+  <div class="card">
+    <div class="card-label">Encendido</div>
+    <button class="power-btn" id="powerBtn" onclick="togglePower()">⏻ &nbsp; ENCENDER</button>
+    <button class="voice-btn" id="voiceBtn" onclick="toggleVoice()">🎤 &nbsp; CONTROL POR VOZ</button>
+  </div>
+
+  <!-- MODO -->
+  <div class="card">
+    <div class="card-label">Modo de control</div>
+    <div class="mode-tabs">
+      <button class="mode-tab active" id="tabEncoder" onclick="setMode('encoder')">ENCODER</button>
+      <button class="mode-tab"        id="tabWeb"     onclick="setMode('web')">WEB</button>
+    </div>
+    <div class="slider-wrap" id="sliderWrap" style="display:none">
+      <div class="slider-row">
+        <span style="font-size:12px;color:var(--muted)">Velocidad</span>
+        <span class="slider-val" id="sliderVal">0%</span>
+      </div>
+      <input type="range" id="speedSlider" min="0" max="100" value="0" oninput="onSlider(this.value)">
+    </div>
+  </div>
+
+  <!-- TEMPORIZADOR -->
+  <div class="card">
+    <div class="card-label">Temporizador</div>
+    <div class="timer-inputs">
+      <div class="timer-field">
+        <label>MIN</label>
+        <input type="number" id="timerMin" min="0" max="59" value="0" placeholder="00">
+      </div>
+      <div style="align-self:flex-end;padding-bottom:12px;color:var(--muted);font-family:var(--mono);font-size:20px">:</div>
+      <div class="timer-field">
+        <label>SEG</label>
+        <input type="number" id="timerSec" min="0" max="59" value="0" placeholder="00">
+      </div>
+      <button class="timer-btn" id="timerBtn" onclick="toggleTimer()">INICIAR</button>
+    </div>
+    <div class="timer-display" id="timerDisplay">--:--</div>
+  </div>
+
+  <!-- DEMO -->
+  <div class="card">
+    <div class="card-label">Demostración automática</div>
+    <div class="demo-row">
+      <div class="demo-info">
+        <div class="demo-title">Demo 10 seg</div>
+        <div class="demo-sub">Sube al 100% · baja · se apaga</div>
+      </div>
+      <button class="demo-btn" id="demoBtn" onclick="toggleDemo()">▶ INICIAR</button>
+    </div>
+    <div class="demo-bar-wrap"><div class="demo-bar" id="demoBar"></div></div>
+  </div>
+
+  <!-- BUZZER (plegable) -->
+  <div class="card">
+    <div class="collapse-header" onclick="toggleBuzzerPanel()">
+      <div><div class="card-label" style="margin-bottom:0">Opcional</div><div class="demo-title">Alerta de buzzer</div></div>
+      <span class="collapse-arrow" id="buzzerArrow">▼</span>
+    </div>
+    <div class="collapse-body" id="buzzerBody" style="display:none">
+      <div class="buzzer-sub">Pitido cuando el temporizador llega a 10 segundos.</div>
+      <div class="mode-row" style="margin-top:14px">
+        <div><div class="mode-label">Activar buzzer</div><div class="mode-sub">GPIO 23 · buzzer pasivo</div></div>
+        <label class="toggle"><input type="checkbox" id="buzzerToggle" onchange="toggleBuzzerAlert(this.checked)"><div class="toggle-track"><div class="toggle-thumb"></div></div></label>
+      </div>
+    </div>
+  </div>
+
+  <!-- OLED PREVIEW -->
+  <div class="card">
+    <div class="card-label">Vista previa OLED</div>
+    <div class="oled-preview">
+      <div class="oled-line">ESTADO: <span id="oledStatus">APAGADO</span></div>
+      <div class="oled-line">VELOC:  <span id="oledSpeed">0%</span></div>
+      <div class="oled-line">MODO:   <span id="oledMode">ENCODER</span></div>
+      <div class="oled-line">TIMER:  <span id="oledTimer">--:--</span></div>
+    </div>
+  </div>
+
+  <!-- IP CONFIG -->
+  <div class="card">
+    <div class="card-label">Conexión ESP32</div>
+    <div class="ip-row">
+      <input type="text" id="ipInput" placeholder="192.168.1.15" inputmode="decimal" autocomplete="off" spellcheck="false">
+      <button class="ip-btn" onclick="applyIP()">CONECTAR</button>
+    </div>
+    <div class="ip-saved" id="ipSaved"></div>
+    <button class="reset-btn" onclick="resetWifi()">⚠ BORRAR MEMORIA WiFi</button>
+  </div>
+
+  <footer>ESP32 · WebSocket · v2.0</footer>
+
+</div>
+
+<script>
+  // ── Estado ──
+  let motorOn   = false;
+  let speed     = 0;
+  let mode      = 'encoder';
+  let timerInt  = null;
+  let timerLeft = 0;
+  let ws        = null;
+  let esp32ip   = localStorage.getItem('esp32ip') || '192.168.1.15';
+
+  // ── SPLASH ──
+  window.addEventListener('load', () => {
+    setTimeout(() => {
+      document.getElementById('splash').classList.add('hide');
+    }, 2500);
+  });
+
+  // ── IP Config ──
+  function applyIP() {
+    const val = document.getElementById('ipInput').value.trim();
+    if (!val) return;
+    esp32ip = val;
+    localStorage.setItem('esp32ip', val);
+    showSaved('IP guardada: ' + val);
+    if (ws) ws.close();
+    connectWS();
+  }
+
+  function showSaved(msg, color) {
+    const el = document.getElementById('ipSaved');
+    el.textContent = msg;
+    el.style.color = color || 'var(--cyan)';
+    setTimeout(() => el.textContent = '', 3000);
+  }
+
+  function resetWifi() {
+    if (!confirm('¿Borrar WiFi guardado del ESP32? Se reiniciará.')) return;
+    fetch('http://' + esp32ip + '/reset-wifi')
+      .then(() => showSaved('WiFi borrado. Reiniciando...', 'var(--danger)'))
+      .catch(() => showSaved('Error: no hay conexión', 'var(--danger)'));
+  }
+
+  // ── WebSocket ──
+  function connectWS() {
+    ws = new WebSocket('ws://' + esp32ip + '/ws');
+    ws.onopen  = () => setOnline(true);
+    ws.onclose = () => { setOnline(false); setTimeout(connectWS, 3000); };
+    ws.onmessage = (e) => {
+      try {
+        const d = JSON.parse(e.data);
+        if (d.speed  !== undefined) updateSpeed(d.speed);
+        if (d.motor  !== undefined) syncMotor(d.motor);
+        if (d.mode   !== undefined) syncMode(d.mode);
+      } catch {}
+    };
+  }
+
+  function sendWS(obj) {
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
+  }
+
+  function setOnline(on) {
+    document.getElementById('connDot').className  = 'conn-dot' + (on ? ' online' : '');
+    document.getElementById('connText').textContent = on ? 'ONLINE' : 'OFFLINE';
+  }
+
+  // ── Gauge + colores ──
+  function updateSpeed(val) {
+    speed = Math.max(0, Math.min(100, val));
+    const total  = 345;
+    const offset = total - (total * speed / 100);
+    const fill   = document.getElementById('gaugeFill');
+    fill.style.strokeDashoffset = offset;
+
+    let color, glow, textColor;
+    if (speed >= 90) {
+      color = '#ff4060'; glow = 'rgba(255,64,96,0.5)'; textColor = '#ff4060';
+    } else if (speed >= 70) {
+      color = '#ff8c00'; glow = 'rgba(255,140,0,0.5)'; textColor = '#ff8c00';
+    } else {
+      color = '#00d4ff'; glow = 'rgba(0,212,255,0.4)'; textColor = '#00d4ff';
+    }
+
+    fill.style.stroke = color;
+    fill.style.filter = `drop-shadow(0 0 6px ${color})`;
+    const pctEl = document.getElementById('gaugePct');
+    pctEl.style.color      = textColor;
+    pctEl.style.textShadow = `0 0 20px ${glow}`;
+    pctEl.textContent = speed;
+
+    document.getElementById('sliderVal').textContent = speed + '%';
+    document.getElementById('speedSlider').value = speed;
+    document.getElementById('oledSpeed').textContent = speed + '%';
+
+    // Fondo ambient según velocidad
+    const bgEl = document.querySelector('body::before');
+    if (speed >= 90) {
+      document.body.style.setProperty('--accent', '#ff4060');
+    } else if (speed >= 70) {
+      document.body.style.setProperty('--accent', '#ff8c00');
+    } else {
+      document.body.style.setProperty('--accent', '#00d4ff');
+    }
+  }
+
+  // ── Power ──
+  function togglePower() {
+    motorOn = !motorOn;
+    syncMotor(motorOn);
+    sendWS({ cmd:'power', value: motorOn ? 1 : 0 });
+    if (!motorOn) { updateSpeed(0); stopTimer(); }
+  }
+
+  function syncMotor(on) {
+    motorOn = on;
+    const btn = document.getElementById('powerBtn');
+    if (on) {
+      btn.className = 'power-btn on';
+      btn.innerHTML = '⏻ &nbsp; APAGAR';
+      document.getElementById('oledStatus').textContent = 'ENCENDIDO';
+    } else {
+      btn.className = 'power-btn';
+      btn.innerHTML = '⏻ &nbsp; ENCENDER';
+      document.getElementById('oledStatus').textContent = 'APAGADO';
+    }
+  }
+
+  // ── Modo ──
+  function setMode(m) {
+    mode = m;
+    syncMode(m);
+    sendWS({ cmd:'mode', value:m });
+  }
+
+  function syncMode(m) {
+    mode = m;
+    document.getElementById('tabEncoder').className = 'mode-tab' + (m==='encoder' ? ' active' : '');
+    document.getElementById('tabWeb').className     = 'mode-tab' + (m==='web'     ? ' active' : '');
+    document.getElementById('sliderWrap').style.display = m==='web' ? 'block' : 'none';
+    document.getElementById('oledMode').textContent = m.toUpperCase();
+  }
+
+  function onSlider(val) {
+    // Permite mover slider aunque motor esté apagado
+    updateSpeed(parseInt(val));
+    sendWS({ cmd:'speed', value:parseInt(val) });
+  }
+
+  // ── Timer ──
+  function toggleTimer() {
+    if (timerInt) { stopTimer(); return; }
+    const m = parseInt(document.getElementById('timerMin').value) || 0;
+    const s = parseInt(document.getElementById('timerSec').value) || 0;
+    timerLeft = m*60 + s;
+    if (timerLeft <= 0) return;
+    // Enciende motor automáticamente
+    if (!motorOn) togglePower();
+    document.getElementById('timerBtn').className = 'timer-btn running';
+    document.getElementById('timerBtn').textContent = 'DETENER';
+    timerInt = setInterval(tickTimer, 1000);
+    tickTimer();
+  }
+
+  function tickTimer() {
+    const disp = document.getElementById('timerDisplay');
+    const mm = String(Math.floor(timerLeft/60)).padStart(2,'0');
+    const ss = String(timerLeft%60).padStart(2,'0');
+    const txt = mm+':'+ss;
+    disp.textContent = txt;
+    document.getElementById('oledTimer').textContent = txt;
+    disp.className = 'timer-display' + (timerLeft <= 10 ? ' urgent' : '');
+    if (timerLeft <= 0) { stopTimer(); if(motorOn) togglePower(); return; }
+    timerLeft--;
+  }
+
+  function stopTimer() {
+    clearInterval(timerInt); timerInt = null;
+    document.getElementById('timerBtn').className = 'timer-btn';
+    document.getElementById('timerBtn').textContent = 'INICIAR';
+    document.getElementById('timerDisplay').textContent = '--:--';
+    document.getElementById('timerDisplay').className = 'timer-display';
+    document.getElementById('oledTimer').textContent = '--:--';
+  }
+
+  // ── Demo ──
+  let demoInt  = null;
+  let demoStep = 0;
+  const DEMO_STEPS = 100;
+  const DEMO_MS    = 100;
+
+  function toggleDemo() {
+    if (demoInt) { stopDemo(); return; }
+    if (!motorOn) togglePower();
+    demoStep = 0;
+    document.getElementById('demoBtn').className = 'demo-btn running';
+    document.getElementById('demoBtn').textContent = '■ DETENER';
+    demoInt = setInterval(tickDemo, DEMO_MS);
+  }
+
+  function tickDemo() {
+    demoStep++;
+    let pct = demoStep <= 50 ? demoStep*2 : (DEMO_STEPS-demoStep)*2;
+    updateSpeed(pct);
+    sendWS({ cmd:'speed', value:pct });
+    document.getElementById('demoBar').style.width = (demoStep/DEMO_STEPS*100)+'%';
+    if (demoStep >= DEMO_STEPS) { stopDemo(); if(motorOn) togglePower(); }
+  }
+
+  function stopDemo() {
+    clearInterval(demoInt); demoInt = null;
+    document.getElementById('demoBtn').className = 'demo-btn';
+    document.getElementById('demoBtn').textContent = '▶ INICIAR';
+    document.getElementById('demoBar').style.width = '0%';
+  }
+
+  // ── Buzzer ──
+  let buzzerOn = false;
+  function toggleBuzzerPanel() {
+    const body  = document.getElementById('buzzerBody');
+    const arrow = document.getElementById('buzzerArrow');
+    const open  = body.style.display !== 'none';
+    body.style.display = open ? 'none' : 'block';
+    arrow.className    = 'collapse-arrow' + (open ? '' : ' open');
+  }
+  function toggleBuzzerAlert(on) {
+    buzzerOn = on;
+    sendWS({ cmd:'buzzer', value: on ? 1 : 0 });
+  }
+
+  // ── Control por VOZ ──
+  let recognition = null;
+  let voiceActive = false;
+
+  function toggleVoice() {
+    if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+      alert('Tu navegador no soporta reconocimiento de voz. Usa Chrome.');
+      return;
+    }
+    if (voiceActive) {
+      stopVoice();
+    } else {
+      startVoice();
+    }
+  }
+
+  function startVoice() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    recognition = new SR();
+    recognition.lang = 'es-ES';
+    recognition.continuous = true;
+    recognition.interimResults = false;
+
+    recognition.onstart = () => {
+      voiceActive = true;
+      document.getElementById('voiceBtn').className = 'voice-btn listening';
+      document.getElementById('voiceBtn').textContent = '🎤  ESCUCHANDO...';
+      setVoiceIndicator('ESCUCHANDO', 'listening');
+    };
+
+    recognition.onresult = (e) => {
+      const transcript = e.results[e.results.length-1][0].transcript.toLowerCase().trim();
+      setVoiceIndicator('ESCUCHÉ: "' + transcript + '"', 'heard');
+      processVoiceCommand(transcript);
+    };
+
+    recognition.onerror = () => stopVoice();
+    recognition.onend   = () => { if(voiceActive) recognition.start(); };
+
+    recognition.start();
+  }
+
+  function stopVoice() {
+    voiceActive = false;
+    if (recognition) recognition.stop();
+    document.getElementById('voiceBtn').className = 'voice-btn';
+    document.getElementById('voiceBtn').textContent = '🎤  CONTROL POR VOZ';
+    setVoiceIndicator('— VOZ INACTIVA —', '');
+  }
+
+  function setVoiceIndicator(msg, cls) {
+    const el = document.getElementById('voiceIndicator');
+    el.textContent = msg;
+    el.className   = 'voice-indicator ' + cls;
+  }
+
+  function processVoiceCommand(cmd) {
+    if (cmd.includes('encender') || cmd.includes('enciende') || cmd.includes('prender')) {
+      if (!motorOn) togglePower();
+    }
+    else if (cmd.includes('apagar') || cmd.includes('apaga') || cmd.includes('parar') || cmd.includes('para')) {
+      if (motorOn) togglePower();
+    }
+    else if (cmd.includes('máxima') || cmd.includes('maxima') || cmd.includes('cien') || cmd.includes('100')) {
+      updateSpeed(100); sendWS({ cmd:'speed', value:100 });
+    }
+    else if (cmd.includes('mínima') || cmd.includes('minima') || cmd.includes('cero') || cmd.includes('0')) {
+      updateSpeed(0); sendWS({ cmd:'speed', value:0 });
+    }
+    else if (cmd.includes('cincuenta') || cmd.includes('50') || cmd.includes('mitad')) {
+      updateSpeed(50); sendWS({ cmd:'speed', value:50 });
+    }
+    else if (cmd.includes('setenta') || cmd.includes('70')) {
+      updateSpeed(70); sendWS({ cmd:'speed', value:70 });
+    }
+    else if (cmd.includes('treinta') || cmd.includes('30')) {
+      updateSpeed(30); sendWS({ cmd:'speed', value:30 });
+    }
+    else if (cmd.includes('demo')) {
+      toggleDemo();
+    }
+    else if (cmd.includes('subir') || cmd.includes('más') || cmd.includes('sube')) {
+      const ns = Math.min(100, speed+10);
+      updateSpeed(ns); sendWS({ cmd:'speed', value:ns });
+    }
+    else if (cmd.includes('bajar') || cmd.includes('menos') || cmd.includes('baja')) {
+      const ns = Math.max(0, speed-10);
+      updateSpeed(ns); sendWS({ cmd:'speed', value:ns });
+    }
+  }
+
+  // ── Init ──
+  document.getElementById('ipInput').value = esp32ip;
+  connectWS();
+</script>
+</body>
+</html>
